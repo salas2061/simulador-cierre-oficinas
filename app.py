@@ -24,6 +24,14 @@ from motor import (
     simular,
 )
 
+from mapa_canales import (
+    cargar_cercanos,
+    tabla_canal,
+    crear_mapa_callejero,
+    crear_mapa_sin_conexion,
+)
+
+
 ARCHIVO_BASE = Path(__file__).with_name("BASE CIERRE OFICINAS - BASE TOTAL_v2.csv")
 
 st.set_page_config(
@@ -220,6 +228,10 @@ def main() -> None:
                               format_func=lambda c: f"{nombres[c]} · {c} · {divisiones[c]}")
         radio = st.number_input("Radio de búsqueda (km)", min_value=0.1, max_value=200.0,
                                 value=3.0, step=0.5, format="%.1f")
+        radio_atm = st.number_input("Radio de búsqueda ATM (km)", min_value=0.5, max_value=200.0,
+                                    value=0.5, step=0.5, format="%.1f")
+        radio_agentes = st.number_input("Radio de búsqueda agentes (km)", min_value=0.5, max_value=200.0,
+                                        value=0.5, step=0.5, format="%.1f")
         limite = st.number_input("Máximo de receptoras", min_value=1, max_value=100,
                                  value=5, step=1)
         umbral = st.number_input("Umbral de horas útiles/día", min_value=0.25,
@@ -314,13 +326,27 @@ def main() -> None:
 
     with t2:
         st.subheader("Ubicación de la oficina cerrada y las receptoras")
+
+        # ATM y agentes: radios independientes de las oficinas.
+        atms, avisos_atm = cargar_cercanos(ARCHIVO_BASE.parent, "ATM", origen, radio_atm)
+        agentes, avisos_agentes = cargar_cercanos(ARCHIVO_BASE.parent, "AGENTES", origen, radio_agentes)
+
+        for aviso in avisos_atm + avisos_agentes:
+            st.warning(aviso)
+
+        # El mapa se genera una sola vez, independientemente de las advertencias.
         calles = st.toggle("Ver mapa de calles (OpenStreetMap; requiere Internet)", value=False)
         if calles:
             st.caption("El navegador descargará teselas cartográficas de OpenStreetMap. "
                        "No se envían tickets ni datos de estructura.")
-            mapa_callejero(origen, resultado.receptores, resultado.resumen)
+            mapa = crear_mapa_callejero(
+                origen, resultado.receptores, resultado.resumen,
+                atms, agentes, ARCHIVO_BASE.parent,
+            )
+            components.html(mapa.get_root().render(), height=560, scrolling=False)
         else:
-            mapa_sin_conexion(origen, resultado.receptores, resultado.resumen)
+            fig = crear_mapa_sin_conexion(origen, resultado.receptores, atms, agentes)
+            st.plotly_chart(fig, use_container_width=True)
         if not resultado.receptores.empty:
             vista = resultado.receptores[["COD OF", "OFICINA", "DIVISIÓN", "distancia_km",
                                          "participacion_pct"]].rename(columns={
@@ -328,6 +354,12 @@ def main() -> None:
                 "distancia_km": "Distancia (km)", "participacion_pct": "Participación (%)",
             }).copy()
             st.dataframe(vista.round(2), use_container_width=True, hide_index=True)
+
+        st.subheader(f"ATM cercanos ({len(atms)})")
+        st.dataframe(tabla_canal(atms, "ATM"), use_container_width=True, hide_index=True)
+
+        st.subheader(f"Agentes cercanos ({len(agentes)})")
+        st.dataframe(tabla_canal(agentes, "AGENTES"), use_container_width=True, hide_index=True)
 
     with t3:
         st.subheader(f"Horas útiles y estructura requerida · umbral {umbral:g} h/día")

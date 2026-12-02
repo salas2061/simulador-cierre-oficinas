@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+# Datos pesados que la app no usa (127 MB, supera el límite de GitHub)
+TRX_OFICINAS.csv
